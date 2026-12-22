@@ -1,104 +1,71 @@
 # gekeh
 
-Small Python command for gamut audit across color values, written so the output can be committed and diffed.
+iCalendar validation tool: gekeh checks `.ics` files for the errors that make calendar applications drop or shift events.
 
-gekeh - gamut audit for color values, in Python
+## Silent failures
 
+Calendar clients rarely explain themselves. An event with a malformed line simply does not appear, and a time without a zone is interpreted wherever the reader happens to be. Both are common in hand rolled feeds from booking systems and internal tools.
 
-## Documentation
-
-- [Usage guide](./USAGE.md): commands, flags and exit codes
-- [Design notes](./DESIGN.md): scope and the decisions behind the output format
-- [FAQ](./FAQ.md): common questions about gamut audit
-- [Changelog](./CHANGELOG.md): what changed in each release
-- [Examples](./EXAMPLES.md): sample inputs and the reports they produce
-- [Releases](https://github.com/gomyx/gekeh/releases) and [wiki](https://github.com/gomyx/gekeh/wiki)
-
-## Getting it
+## Usage
 
 ```sh
-pip install git+https://github.com/gomyx/gekeh
+gekeh invite.ics
+gekeh --client outlook,apple feed.ics
+gekeh --expand 2025-01-01..2025-03-01 series.ics
 ```
 
-Single file, standard library only. Works on Python 3.10 or newer.
+A web address is not accepted; download the feed first.
 
-## Running it
+## Structural checks
 
-```sh
-python -m gekeh sample.color
-```
+- Lines must end with CRLF and be folded at 75 octets.
+- Every event needs a unique identifier and a timestamp.
+- Commas, semicolons and newlines in text must be escaped.
+- Each `TZID` referenced must be defined in the file.
+- End must not precede start.
 
-From code:
+Folding counts bytes and not characters, and splitting a multibyte character in half is a mistake that only shows up for some names.
 
-```python
-from main import run
+## Recurrence
 
-code = run(["--fail-fast", "sample.color"])
-raise SystemExit(code)
-```
+Repeating rules are where intent and result drift apart. A monthly meeting on the 31st silently skips short months, and a weekly series defined in UTC moves by an hour when local clocks change. `--expand` lists the actual occurrences in a window with their local times, so you can see the skips and shifts.
 
-Exit codes: 0 clean, 1 findings, 2 unreadable input.
+## Exceptions
 
-## Flags
+Moved and cancelled instances refer to the original start by `RECURRENCE-ID`. If that value does not match any generated occurrence, clients show a duplicate or ignore the change, and gekeh reports the orphan.
 
-| Option | Effect |
-|---|---|
-| `--fail-fast` | stop at the first finding |
-| `--write` | save a repaired copy as <input>.fixed |
-| `--format ndjson` | one JSON object per finding |
-| `-` | read from stdin |
-| `--silent` | suppress output; rely on the exit code |
+## Client profiles
 
-## Motivation
+The standard permits things that particular applications handle badly. Profiles add warnings for known cases, and each warning names the behaviour observed.
 
-Background. WCAG contrast uses relative luminance, not perceived lightness. On top of that, sRGB values are gamma-encoded, so averaging them darkens the result.
+## Updating events
 
-## What it catches
+A changed event is only applied if its sequence number is higher than the one already stored. Given the previous version with `--previous`, the tool checks that identifiers are stable and that edited entries were bumped. Regenerating identifiers on each export is the classic cause of duplicated calendars.
 
-- Alpha may be written as 0-1 or as a percentage.
-- HSL lightness is not perceptually uniform; OKLCH is closer.
-- Named CSS colors differ slightly from X11 names with the same spelling.
-- Hex colors come in 3, 4, 6 and 8 digit forms.
+## Fixing
 
-## Questions
+`--fix` repairs folding, line endings and escaping. It never invents time zones.
 
-**Is the ordering deterministic?**
-Findings are ordered by position, then by rule name.
+## Exit status
 
-**Why one file?**
-So it can be vendored into a repo and reviewed in a few minutes.
+0 valid, 1 problems found, 2 not a calendar file.
 
+## Privacy
 
-## Helping out
+Summaries and attendee addresses are omitted from output when `--anonymous` is set, which makes a report safe to attach to a bug ticket.
 
-If it mis-reports something, attach the input; that is all I need.
+## Feeds with many events
 
-## Notes on color values
+Large subscription feeds are summarised by rule, showing how many entries are affected and the first three examples, so one systematic export bug does not produce a thousand lines. `--all` lists every occurrence.
 
-WCAG contrast uses relative luminance, not perceived lightness. SRGB values are gamma-encoded, so averaging them darkens the result. Alpha may be written as 0-1 or as a percentage. HSL lightness is not perceptually uniform; OKLCH is closer. Named CSS colors differ slightly from X11 names with the same spelling. Hex colors come in 3, 4, 6 and 8 digit forms.
+## Testing a generator
 
-## Sample output
+Add it to the tests of whatever produces your invitations and fail on any error. Generate cases that include accented names, long descriptions, an all day event and a meeting spanning a clock change, since those are where most faults hide. All day events use date values with an exclusive end, a detail often off by one.
 
-```
-gekeh [repair] color #1: WCAG contrast uses relative luminance, not perceived lightne
-gekeh [note] color #2: sRGB values are gamma-encoded, so averaging them darkens the
-gekeh [note] color #3: alpha may be written as 0-1 or as a percentage
-gekeh [note] color #4: HSL lightness is not perceptually uniform; OKLCH is closer
-gekeh [pass] color #5: named CSS colors differ slightly from X11 names with the sam
-gekeh [pass] color #6: hex colors come in 3, 4, 6 and 8 digit forms
-gekeh [pass] color #7: WCAG contrast uses relative luminance, not perceived lightne
-gekeh [repair] color #8: sRGB values are gamma-encoded, so averaging them darkens the
-gekeh [pass] color #9: alpha may be written as 0-1 or as a percentage
-```
+## Installing
 
-## Tests
+It is pure Python and ships with no time zone data of its own, using the system database for expansion.
 
-Each rule has a fixture under tests/ and an expected report; the runner diffs them exactly. A fixed bug gets a new fixture.
+## Attachments
 
-## Choices made
-
-Strict by default, with flags to loosen. Output is ordered and reproducible. Findings go to stdout, diagnostics to stderr.
-
-## History
-
-- v0.1.0: initial tagged release.
+Inline attachments encoded into the file can make an invitation too large for some mail gateways, and their size is reported.
